@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="it">
+
+<head>
+  <meta charset="utf-8">
+  <title>Web Media Organizer</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Organizza automaticamente film e serie TV con AI e TMDb">
+
+  <link rel="dns-prefetch" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./static/style.css?v={{ app_version }}">
+</head>
+
+<body>
+  <div class="topbar">
+    <div class="brand">
+      <div class="logo" aria-label="Logo">WM</div>
+      <div>
+        <h1>Web Media Organizer</h1>
+        <div class="subtitle">
+          Flusso <b>piano → revisione → applica</b> con AI, TMDb e confronto nomi.
+        </div>
+      </div>
+    </div>
+    <div class="badges">
+      <span class="badge"><span class="dot" id="tmdbDot"></span>TMDb</span>
+      <span class="badge"><span class="dot" id="openaiDot"></span>AI</span>
+      <span class="badge"><span class="dot" id="ffprobeDot"></span>ffprobe</span>
+      <button class="secondary" type="button" onclick="checkAPIs()">Verifica</button>
+      <span class="pill" id="runState">PRONTO</span>
+      <span class="pill version-pill">RAPIDO {{ app_version }}</span>
+    </div>
+  </div>
+
+  <div class="container">
+    <div class="grid">
+      <!-- LEFT PANEL -->
+      <section class="card">
+        <h2>Organizza libreria</h2>
+        <form id="form" onsubmit="generatePlan(event); return false;">
+          <div class="row">
+            <label>
+              Cartella da controllare
+              <input type="text" required name="src" placeholder="Es. D:\Media\Da fare oppure D:\Media\Film">
+            </label>
+            <label>
+              Destinazione
+              <input type="text" name="dst" placeholder="Vuota = stessa cartella">
+            </label>
+            <label>
+              Modalità
+              <select name="mode" id="modeSel">
+                <option value="auto" selected>Auto</option>
+                <option value="movies">Film</option>
+                <option value="tv">Serie TV</option>
+              </select>
+            </label>
+            <label>
+              Lingua
+              <select name="lang">
+                <option value="it-IT" selected>Italiano</option>
+                <option value="en-US">English</option>
+              </select>
+            </label>
+          </div>
+          <details class="advanced">
+            <summary>Avanzate</summary>
+            <label>
+              Episodi assoluti per stagione
+              <input type="number" name="abs_rollover" min="0" max="1000" value="0">
+            </label>
+          </details>
+          <div class="actions">
+            <button type="submit">Genera piano</button>
+            <button type="button" class="secondary" id="quickBtn" onclick="quickClean()">Pulizia rapida</button>
+            <button type="button" class="ghost" onclick="clearUI()">Pulisci schermata</button>
+          </div>
+        </form>
+
+        <div class="logbar">
+          <div class="progress"><span id="bar"></span></div>
+          <span class="pill" id="selInfo"><span class="dot warn"></span> 0 selezionati</span>
+        </div>
+        <div class="activity" id="activity">
+          <div>
+            <span>Fase</span>
+            <b id="activityPhase">In attesa</b>
+          </div>
+          <div>
+            <span>Avanzamento</span>
+            <b id="activityCount">0 / 0</b>
+          </div>
+          <div>
+            <span>Elemento</span>
+            <b id="activityItem">-</b>
+          </div>
+          <div>
+            <span>Segnale</span>
+            <b id="activitySignal">In attesa</b>
+          </div>
+        </div>
+        <div class="logbox" id="logbox" aria-live="polite" aria-label="Log generazione piano"></div>
+
+        <div class="hint compact-hint">
+          Lascia vuota la destinazione per riorganizzare la cartella sorgente. Usa <b>Genera piano</b> per controllare prima, oppure <b>Pulizia rapida</b> per organizzare subito in modalità sicura: sposta, rinomina i conflitti e pulisce residui/cartelle senza video.
+        </div>
+        <div id="tableWrap" style="margin-top:16px"></div>
+
+        <div class="actions" style="margin-top:16px">
+          <button type="button" class="secondary" onclick="openReview()">Rivedi &amp; applica…</button>
+        </div>
+      </section>
+
+      <!-- RIGHT PANEL -->
+      <section class="card">
+        <h2>Controllo</h2>
+        <div id="summary" class="hint">Nessun piano caricato.</div>
+        <div class="summary-grid" id="summaryGrid" style="display:none">
+          <div class="summary-pill"><span>Totale</span><b id="sumTotal">0</b></div>
+          <div class="summary-pill"><span>Film</span><b id="sumMovies">0</b></div>
+          <div class="summary-pill"><span>Serie</span><b id="sumTv">0</b></div>
+          <div class="summary-pill"><span>Selezionati</span><b id="sumSelected">0</b></div>
+        </div>
+        <textarea id="planBox" style="display:none" spellcheck="false"></textarea>
+        <div id="results" class="hint" style="margin-top:16px"></div>
+      </section>
+    </div>
+
+    <footer>
+      Web Media Organizer · nessun file viene toccato finché non premi <b>Applica</b>.
+    </footer>
+  </div>
+
+  <!-- MODAL REVIEW -->
+  <div class="modal-backdrop" id="modal">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="revTitle">
+      <h3 id="revTitle">Riepilogo spostamenti</h3>
+      <div id="review"></div>
+      <div class="actions">
+        <button class="ghost" type="button" onclick="closeReview()">Annulla</button>
+        <button type="button" onclick="applySelected()">Applica</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="toast" class="toast"></div>
+  <script src="./static/script.js?v={{ app_version }}"></script>
+</body>
+
+</html>
